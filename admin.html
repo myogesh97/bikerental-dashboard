@@ -167,20 +167,8 @@
                         <form id="addBikeForm" class="admin-form" novalidate>
                             <div class="admin-form-grid">
                                 <div>
-                                    <label class="form-label" for="newBikeSlug">Slug <span aria-hidden="true">*</span></label>
-                                    <input type="text" id="newBikeSlug" class="form-control" required aria-required="true" placeholder="royal-enfield-classic-350">
-                                </div>
-                                <div>
                                     <label class="form-label" for="newBikeName">Name <span aria-hidden="true">*</span></label>
-                                    <input type="text" id="newBikeName" class="form-control" required aria-required="true">
-                                </div>
-                                <div>
-                                    <label class="form-label" for="newBikeBrand">Brand slug <span aria-hidden="true">*</span></label>
-                                    <input type="text" id="newBikeBrand" class="form-control" required aria-required="true" placeholder="royal-enfield">
-                                </div>
-                                <div>
-                                    <label class="form-label" for="newBikeBrandLabel">Brand display name <span aria-hidden="true">*</span></label>
-                                    <input type="text" id="newBikeBrandLabel" class="form-control" required aria-required="true" placeholder="Royal Enfield">
+                                    <input type="text" id="newBikeName" class="form-control" required aria-required="true" placeholder="Classic 350 (2023)">
                                 </div>
                                 <div>
                                     <label class="form-label" for="newBikeCategory">Category <span aria-hidden="true">*</span></label>
@@ -192,30 +180,61 @@
                                     </select>
                                 </div>
                                 <div>
+                                    <label class="form-label" for="newBikeBrandSelect">Brand <span aria-hidden="true">*</span></label>
+                                    <select id="newBikeBrandSelect" class="form-control" required aria-required="true">
+                                        <option value="__new__">+ Add a new brand&hellip;</option>
+                                    </select>
+                                </div>
+                                <div>
                                     <label class="form-label" for="newBikePrice">Price/day (&#8377;) <span aria-hidden="true">*</span></label>
                                     <input type="number" id="newBikePrice" class="form-control" min="1" required aria-required="true">
                                 </div>
+                            </div>
+
+                            <div id="newBrandFields" class="admin-form-grid">
                                 <div>
-                                    <label class="form-label" for="newBikeImagePath">Image path <span aria-hidden="true">*</span></label>
-                                    <input type="text" id="newBikeImagePath" class="form-control" required aria-required="true" placeholder="assets/images/bikes/bike-1.jpg">
-                                </div>
-                                <div>
-                                    <label class="form-label" for="newBikeFuel">Fuel</label>
-                                    <input type="text" id="newBikeFuel" class="form-control" placeholder="Petrol">
-                                </div>
-                                <div>
-                                    <label class="form-label" for="newBikeEngine">Engine</label>
-                                    <input type="text" id="newBikeEngine" class="form-control" placeholder="349cc">
-                                </div>
-                                <div>
-                                    <label class="form-label" for="newBikeGears">Gears</label>
-                                    <input type="text" id="newBikeGears" class="form-control" placeholder="5-Speed Manual">
-                                </div>
-                                <div>
-                                    <label class="form-label" for="newBikeMileage">Mileage</label>
-                                    <input type="text" id="newBikeMileage" class="form-control" placeholder="~35 km/l">
+                                    <label class="form-label" for="newBikeBrandLabel">New brand name <span aria-hidden="true">*</span></label>
+                                    <input type="text" id="newBikeBrandLabel" class="form-control" placeholder="Royal Enfield">
                                 </div>
                             </div>
+
+                            <div class="admin-form-grid">
+                                <div>
+                                    <label class="form-label" for="newBikeImageFile">Photo <span aria-hidden="true">*</span></label>
+                                    <div class="bike-image-field">
+                                        <input type="file" id="newBikeImageFile" class="form-control" accept="image/*" required aria-required="true">
+                                        <img id="newBikeImagePreview" class="bike-image-preview" alt="">
+                                    </div>
+                                </div>
+                                <div>
+                                    <label class="form-label" for="newBikeSlug">Listing URL slug</label>
+                                    <input type="text" id="newBikeSlug" class="form-control" placeholder="auto-generated from name">
+                                    <span class="form-hint">Fills in automatically from the name above - only change it if you need a specific URL.</span>
+                                </div>
+                            </div>
+
+                            <fieldset class="admin-form-section">
+                                <legend>Specifications (optional)</legend>
+                                <div class="admin-form-grid">
+                                    <div>
+                                        <label class="form-label" for="newBikeFuel">Fuel</label>
+                                        <input type="text" id="newBikeFuel" class="form-control" placeholder="Petrol">
+                                    </div>
+                                    <div>
+                                        <label class="form-label" for="newBikeEngine">Engine</label>
+                                        <input type="text" id="newBikeEngine" class="form-control" placeholder="349cc">
+                                    </div>
+                                    <div>
+                                        <label class="form-label" for="newBikeGears">Gears</label>
+                                        <input type="text" id="newBikeGears" class="form-control" placeholder="5-Speed Manual">
+                                    </div>
+                                    <div>
+                                        <label class="form-label" for="newBikeMileage">Mileage</label>
+                                        <input type="text" id="newBikeMileage" class="form-control" placeholder="~35 km/l">
+                                    </div>
+                                </div>
+                            </fieldset>
+
                             <button type="submit" class="btn btn-primary">Add bike</button>
                             <p id="addBikeStatus" role="status" aria-live="polite"></p>
                         </form>

@@ -232,6 +232,45 @@ async function loadBikes() {
   tbody.innerHTML = data.map(renderBikeRow).join("");
   wireBikeRowActions();
   populateBlockBikeSelect(data);
+  populateBrandSelect(data);
+}
+
+function slugify(text) {
+  return text
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
+// Reusing an existing brand's exact slug matters here, not just for
+// a tidy dropdown - bike-shop.js's brand filter groups bikes by
+// equality on this column, so a typo'd slug silently creates a second,
+// invisible bucket for what the admin thinks is the same brand.
+function populateBrandSelect(bikes) {
+  const select = document.getElementById("newBikeBrandSelect");
+  if (!select) return;
+
+  const brands = new Map();
+  bikes.forEach((b) => {
+    if (!brands.has(b.brand)) brands.set(b.brand, b.brand_label);
+  });
+
+  // Keep whatever the admin already had picked, unless it was the
+  // placeholder "no brands yet" state - once real brands exist,
+  // defaulting to one of those (not "add a new brand") is the more
+  // common case when adding another bike.
+  const previousSelection = select.value;
+  select.innerHTML =
+    Array.from(brands.entries())
+      .sort((a, b) => a[1].localeCompare(b[1]))
+      .map(([slug, label]) => `<option value="${escapeHtml(slug)}">${escapeHtml(label)}</option>`)
+      .join("") + `<option value="__new__">+ Add a new brand&hellip;</option>`;
+
+  if (previousSelection !== "__new__" && [...select.options].some((o) => o.value === previousSelection)) {
+    select.value = previousSelection;
+  }
+  toggleNewBrandFields();
 }
 
 function renderBikeRow(bike) {
@@ -269,26 +308,86 @@ function wireBikeRowActions() {
   });
 }
 
+// The slug auto-fills from the bike name so an admin normally never
+// has to think about it - but stops overwriting it the moment they've
+// typed into it themselves, so a deliberate edit always sticks.
+let slugManuallyEdited = false;
+const nameInput = document.getElementById("newBikeName");
+const slugInput = document.getElementById("newBikeSlug");
+
+nameInput?.addEventListener("input", () => {
+  if (!slugManuallyEdited) slugInput.value = slugify(nameInput.value);
+});
+slugInput?.addEventListener("input", () => {
+  slugManuallyEdited = true;
+});
+
+const brandSelect = document.getElementById("newBikeBrandSelect");
+const newBrandFields = document.getElementById("newBrandFields");
+
+function toggleNewBrandFields() {
+  if (!brandSelect || !newBrandFields) return;
+  newBrandFields.hidden = brandSelect.value !== "__new__";
+}
+brandSelect?.addEventListener("change", toggleNewBrandFields);
+toggleNewBrandFields();
+
+const imageFileInput = document.getElementById("newBikeImageFile");
+const imagePreview = document.getElementById("newBikeImagePreview");
+
+imageFileInput?.addEventListener("change", () => {
+  const file = imageFileInput.files?.[0];
+  if (!file) {
+    imagePreview.classList.remove("visible");
+    return;
+  }
+  imagePreview.src = URL.createObjectURL(file);
+  imagePreview.classList.add("visible");
+});
+
 document.getElementById("addBikeForm")?.addEventListener("submit", async (e) => {
   e.preventDefault();
   const statusEl = document.getElementById("addBikeStatus");
+  const submitBtn = e.target.querySelector("button[type=submit]");
 
-  const slug = document.getElementById("newBikeSlug").value.trim();
-  const name = document.getElementById("newBikeName").value.trim();
-  const brand = document.getElementById("newBikeBrand").value.trim();
-  const brandLabel = document.getElementById("newBikeBrandLabel").value.trim();
+  const slug = slugInput.value.trim();
+  const name = nameInput.value.trim();
   const category = document.getElementById("newBikeCategory").value;
   const priceRupees = Number(document.getElementById("newBikePrice").value);
-  const imagePath = document.getElementById("newBikeImagePath").value.trim();
+  const imageFile = imageFileInput.files?.[0];
   const fuel = document.getElementById("newBikeFuel").value.trim();
   const engine = document.getElementById("newBikeEngine").value.trim();
   const gears = document.getElementById("newBikeGears").value.trim();
   const mileage = document.getElementById("newBikeMileage").value.trim();
 
-  if (!slug || !name || !brand || !brandLabel || !priceRupees || !imagePath) {
-    statusEl.textContent = "Please fill in all required fields.";
+  const isNewBrand = brandSelect.value === "__new__";
+  const brandLabel = isNewBrand
+    ? document.getElementById("newBikeBrandLabel").value.trim()
+    : brandSelect.selectedOptions[0]?.textContent.trim();
+  const brand = isNewBrand ? slugify(brandLabel) : brandSelect.value;
+
+  if (!slug || !name || !brand || !brandLabel || !priceRupees || !imageFile) {
+    statusEl.textContent = "Please fill in all required fields, including a photo.";
     return;
   }
+
+  submitBtn.disabled = true;
+  statusEl.textContent = "Uploading photo…";
+
+  const fileExt = imageFile.name.split(".").pop();
+  const storagePath = `${slug}-${Date.now()}.${fileExt}`;
+  const { error: uploadError } = await supabase.storage.from("bike-images").upload(storagePath, imageFile);
+
+  if (uploadError) {
+    submitBtn.disabled = false;
+    statusEl.textContent = `Couldn't upload photo: ${uploadError.message}`;
+    console.error("Failed to upload bike image:", uploadError);
+    return;
+  }
+
+  const { data: publicUrlData } = supabase.storage.from("bike-images").getPublicUrl(storagePath);
+
+  statusEl.textContent = "Saving bike…";
 
   const { error } = await supabase.from("bikes").insert({
     slug,
@@ -297,9 +396,11 @@ document.getElementById("addBikeForm")?.addEventListener("submit", async (e) => 
     brand_label: brandLabel,
     category,
     price_paise: Math.round(priceRupees * 100),
-    image_path: imagePath,
+    image_path: publicUrlData.publicUrl,
     specs: { fuel, engine, gears, mileage },
   });
+
+  submitBtn.disabled = false;
 
   if (error) {
     statusEl.textContent = `Couldn't add bike: ${error.message}`;
@@ -309,6 +410,9 @@ document.getElementById("addBikeForm")?.addEventListener("submit", async (e) => 
 
   statusEl.textContent = "Bike added.";
   document.getElementById("addBikeForm").reset();
+  slugManuallyEdited = false;
+  imagePreview.classList.remove("visible");
+  toggleNewBrandFields();
   loadBikes();
 });
 

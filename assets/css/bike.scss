@@ -223,6 +223,16 @@
                 margin-bottom: 1.5rem;
             }
 
+            .booking-date-field {
+                // flatpickr's altInput mode wraps the visible input in an
+                // inline-block .flatpickr-wrapper, which otherwise shrinks
+                // to content width instead of filling the grid column.
+                .flatpickr-wrapper {
+                    display: block;
+                    width: 100%;
+                }
+            }
+
             .booking-unavailable-note {
                 font-family: "Noto Sans", sans-serif;
                 font-size: 1.2rem;
@@ -605,6 +615,125 @@
     text-transform: none;
     color: #aaa;
     margin-left: 0.3rem;
+}
+
+// flatpickr renders its calendar as a sibling of <body>, not inside
+// .booking-widget, so these rules stay unscoped - default flatpickr theme
+// already contrasts badly on this page's dark background, this reskins it
+// to match the booking widget's own red-on-black palette instead.
+.flatpickr-calendar {
+    background: #1c1c1c;
+    border: 1px solid #444;
+    border-radius: 6px;
+    box-shadow: 0 .6rem 1.6rem rgba(0, 0, 0, 0.55);
+    font-family: "Noto Sans", sans-serif;
+
+    &.arrowTop:before,
+    &.arrowTop:after {
+        border-bottom-color: #444;
+    }
+
+    &.arrowTop:after {
+        border-bottom-color: #1c1c1c;
+    }
+}
+
+.flatpickr-months {
+    .flatpickr-month {
+        background: #1c1c1c;
+        color: #fff;
+        fill: #fff;
+    }
+
+    .flatpickr-prev-month,
+    .flatpickr-next-month {
+        fill: #a0a0a0;
+
+        &:hover {
+            fill: #ff4d4d;
+        }
+    }
+
+    .flatpickr-current-month {
+        .flatpickr-monthDropdown-months,
+        .numInputWrapper {
+            color: #fff;
+        }
+
+        .flatpickr-monthDropdown-months {
+            background: #1c1c1c;
+
+            option {
+                background: #1c1c1c;
+            }
+        }
+
+        input.cur-year {
+            color: #fff;
+        }
+    }
+}
+
+.flatpickr-weekdays {
+    background: #1c1c1c;
+}
+
+span.flatpickr-weekday {
+    background: #1c1c1c;
+    color: #a0a0a0;
+}
+
+.flatpickr-days {
+    border-color: #333;
+}
+
+.flatpickr-day {
+    color: #fff;
+
+    &.flatpickr-disabled,
+    &.flatpickr-disabled:hover,
+    &.prevMonthDay,
+    &.nextMonthDay {
+        color: #555;
+    }
+
+    &.today {
+        border-color: #e50000;
+    }
+
+    &:hover,
+    &:focus {
+        background: #333;
+        border-color: #333;
+    }
+
+    &.selected,
+    &.selected:hover,
+    &.selected:focus {
+        background: #e50000;
+        border-color: #e50000;
+        color: #fff;
+    }
+}
+
+.flatpickr-day.flatpickr-disabled,
+.flatpickr-day.flatpickr-disabled:hover {
+    cursor: not-allowed;
+    text-decoration: line-through;
+}
+
+.numInputWrapper span {
+    &.arrowUp:after {
+        border-bottom-color: #a0a0a0;
+    }
+
+    &.arrowDown:after {
+        border-top-color: #a0a0a0;
+    }
+
+    &:hover {
+        background: #333;
+    }
 }
 
 @media all and (max-width: 576px) {
