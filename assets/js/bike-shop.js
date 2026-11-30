@@ -2,14 +2,12 @@
 // the old static assets/js/bikes-data.js), filters by brand/category,
 // and paginates client-side.
 //
-// Deliberately NOT included: an "availability" filter/tag. The old
-// static site had one, but it was fake data (a static field with no
-// real meaning) - this project's hard rule is "no mocked availability".
-// Real per-date availability needs get_availability() (Phase 3), which
-// checks actual bookings/bike_blocks for the dates a customer picks.
-// Until then, this page honestly shows "this is in our catalog", not
-// "this is available right now" - showing nothing is more honest than
-// showing a fake status tag.
+// The old static site had a fake "availability" tag (a static field with
+// no real meaning) - this project's hard rule is "no mocked availability".
+// The "Under Maintenance" badge below is NOT that: it's driven by real
+// bike_blocks rows via get_active_maintenance_blocks() (admin-set, see
+// supabase/migrations/20261130160000_active_maintenance_blocks.sql), so
+// it only ever shows when an admin actually blocked the bike right now.
 import { supabase } from "./supabase-client.js";
 
 const prefersReducedMotion = window.matchMedia(
@@ -37,14 +35,25 @@ document.addEventListener("DOMContentLoaded", () => {
   let currentPage = 1;
   let allBikes = [];
   let loadError = null;
+  let maintenanceByBikeId = new Map();
 
-  const cardMarkup = (bike) => `
+  const formatUntil = (isoString) =>
+    new Date(isoString).toLocaleDateString("en-IN", { day: "numeric", month: "short" });
+
+  const cardMarkup = (bike) => {
+    const until = maintenanceByBikeId.get(bike.id);
+    const maintenanceBadge = until
+      ? `<span class="status-tag maintenance">Under Maintenance · back ${formatUntil(until)}</span>`
+      : "";
+
+    return `
     <div class="col-lg-3 col-sm-6 col-md-4">
         <div class="motorcycle-card" data-category="${bike.category}" data-brand="${bike.brand}">
             <div class="card-image">
                 <a href="bike.html?slug=${bike.slug}">
                     <img src="${bike.image_path}" alt="${bike.name}" loading="lazy">
                 </a>
+                ${maintenanceBadge}
             </div>
             <div class="card-content">
                 <h3><a href="bike.html?slug=${bike.slug}">${bike.name}</a></h3>
@@ -55,6 +64,7 @@ document.addEventListener("DOMContentLoaded", () => {
             </div>
         </div>
     </div>`;
+  };
 
   const getFilteredBikes = () => {
     const categoryValue = category.value;
@@ -147,18 +157,34 @@ document.addEventListener("DOMContentLoaded", () => {
 
   statusRegion.textContent = "Loading bikes…";
 
-  supabase
+  const bikesQuery = supabase
     .from("bikes")
-    .select("slug,name,brand,category,price_paise,image_path")
+    .select("id,slug,name,brand,category,price_paise,image_path")
     .eq("is_active", true)
-    .order("name")
-    .then(({ data, error }) => {
+    .order("name");
+
+  // Best-effort: if this RPC fails for any reason, bikes still render -
+  // just without the maintenance badge - rather than blocking the page.
+  const maintenanceQuery = supabase.rpc("get_active_maintenance_blocks");
+
+  Promise.all([bikesQuery, maintenanceQuery]).then(
+    ([{ data, error }, { data: maintenanceRows, error: maintenanceError }]) => {
       if (error) {
         loadError = error;
         console.error("Failed to load bikes:", error);
       } else {
         allBikes = data;
       }
+
+      if (maintenanceError) {
+        console.error("Failed to load maintenance blocks:", maintenanceError);
+      } else if (maintenanceRows) {
+        maintenanceByBikeId = new Map(
+          maintenanceRows.map((row) => [row.bike_id, row.until_at])
+        );
+      }
+
       render();
-    });
+    }
+  );
 });
