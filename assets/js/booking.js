@@ -40,11 +40,11 @@ export async function initBookingWidget(container, bike) {
       <div class="booking-dates">
         <div class="booking-date-field">
           <label for="bookingStart" class="form-label">Pickup date</label>
-          <input type="date" id="bookingStart" class="form-control" min="${today}" required>
+          <input type="text" id="bookingStart" class="form-control" placeholder="Select date" autocomplete="off" required>
         </div>
         <div class="booking-date-field">
           <label for="bookingEnd" class="form-label">Return date</label>
-          <input type="date" id="bookingEnd" class="form-control" min="${today}" required>
+          <input type="text" id="bookingEnd" class="form-control" placeholder="Select date" autocomplete="off" required>
         </div>
       </div>
       <p id="bookingSummary" class="booking-summary" aria-live="polite"></p>
@@ -125,9 +125,11 @@ export async function initBookingWidget(container, bike) {
     holdPanel.innerHTML = `
       <p>Booking held &mdash; reference <strong>${booking.reference}</strong>.</p>
       <p>${formatRange(booking.start_at, booking.end_at)} &middot; ₹${(booking.advance_amount_paise / 100).toFixed(0)} due</p>
-      <p>Hold expires in <strong>${minutes}:${String(seconds).padStart(2, "0")}</strong>. Online payment isn't available yet &mdash; <a href="contact.html">contact us</a> to confirm this booking before the hold expires.</p>
+      <p>Hold expires in <strong>${minutes}:${String(seconds).padStart(2, "0")}</strong>.</p>
+      <button type="button" id="bookingPayNow" class="btn btn-primary">Pay now</button>
       <button type="button" id="bookingCancel" class="btn btn-wishlist">Cancel hold</button>
     `;
+    holdPanel.querySelector("#bookingPayNow").addEventListener("click", payNow);
     holdPanel.querySelector("#bookingCancel").addEventListener("click", cancelHold);
   }
 
@@ -172,19 +174,11 @@ export async function initBookingWidget(container, bike) {
     form.hidden = false;
     rangesEl.hidden = false;
     form.reset();
+    fpStart.clear();
+    fpEnd.clear();
     updateSummary();
     loadUnavailableRanges();
   }
-
-  startInput.addEventListener("change", () => {
-    endInput.min = startInput.value;
-    clearError();
-    updateSummary();
-  });
-  endInput.addEventListener("change", () => {
-    clearError();
-    updateSummary();
-  });
 
   form.addEventListener("submit", async (e) => {
     e.preventDefault();

@@ -1641,6 +1641,10 @@ body.nav-open::before {
   gap: 1.5rem;
   margin-bottom: 1.5rem;
 }
+.product-detail-section .product-info .booking-widget .booking-date-field .flatpickr-wrapper {
+  display: block;
+  width: 100%;
+}
 .product-detail-section .product-info .booking-widget .booking-unavailable-note {
   font-family: "Noto Sans", sans-serif;
   font-size: 1.2rem;
@@ -1946,6 +1950,95 @@ body.nav-open::before {
   margin-left: 0.3rem;
 }
 
+.flatpickr-calendar {
+  background: #1c1c1c;
+  border: 1px solid #444;
+  border-radius: 6px;
+  box-shadow: 0 0.6rem 1.6rem rgba(0, 0, 0, 0.55);
+  font-family: "Noto Sans", sans-serif;
+}
+.flatpickr-calendar.arrowTop:before, .flatpickr-calendar.arrowTop:after {
+  border-bottom-color: #444;
+}
+.flatpickr-calendar.arrowTop:after {
+  border-bottom-color: #1c1c1c;
+}
+
+.flatpickr-months .flatpickr-month {
+  background: #1c1c1c;
+  color: #fff;
+  fill: #fff;
+}
+.flatpickr-months .flatpickr-prev-month,
+.flatpickr-months .flatpickr-next-month {
+  fill: #a0a0a0;
+}
+.flatpickr-months .flatpickr-prev-month:hover,
+.flatpickr-months .flatpickr-next-month:hover {
+  fill: #ff4d4d;
+}
+.flatpickr-months .flatpickr-current-month .flatpickr-monthDropdown-months,
+.flatpickr-months .flatpickr-current-month .numInputWrapper {
+  color: #fff;
+}
+.flatpickr-months .flatpickr-current-month .flatpickr-monthDropdown-months {
+  background: #1c1c1c;
+}
+.flatpickr-months .flatpickr-current-month .flatpickr-monthDropdown-months option {
+  background: #1c1c1c;
+}
+.flatpickr-months .flatpickr-current-month input.cur-year {
+  color: #fff;
+}
+
+.flatpickr-weekdays {
+  background: #1c1c1c;
+}
+
+span.flatpickr-weekday {
+  background: #1c1c1c;
+  color: #a0a0a0;
+}
+
+.flatpickr-days {
+  border-color: #333;
+}
+
+.flatpickr-day {
+  color: #fff;
+}
+.flatpickr-day.flatpickr-disabled, .flatpickr-day.flatpickr-disabled:hover, .flatpickr-day.prevMonthDay, .flatpickr-day.nextMonthDay {
+  color: #555;
+}
+.flatpickr-day.today {
+  border-color: #e50000;
+}
+.flatpickr-day:hover, .flatpickr-day:focus {
+  background: #333;
+  border-color: #333;
+}
+.flatpickr-day.selected, .flatpickr-day.selected:hover, .flatpickr-day.selected:focus {
+  background: #e50000;
+  border-color: #e50000;
+  color: #fff;
+}
+
+.flatpickr-day.flatpickr-disabled,
+.flatpickr-day.flatpickr-disabled:hover {
+  cursor: not-allowed;
+  text-decoration: line-through;
+}
+
+.numInputWrapper span.arrowUp:after {
+  border-bottom-color: #a0a0a0;
+}
+.numInputWrapper span.arrowDown:after {
+  border-top-color: #a0a0a0;
+}
+.numInputWrapper span:hover {
+  background: #333;
+}
+
 @media all and (max-width: 576px) {
   .product-detail-section .product-info .bike-specs .spec-grid {
     grid-template-columns: repeat(2, 1fr);
@@ -2062,6 +2155,7 @@ body.nav-open::before {
   font-family: "Teko", sans-serif;
   font-size: 4rem;
   margin-bottom: 2rem;
+  color: #fff;
 }
 .admin-section h2,
 .admin-section h3 {
@@ -2207,11 +2301,63 @@ body.nav-open::before {
   padding: 2rem;
   margin-bottom: 2rem;
 }
+.admin-form .form-control::placeholder,
+.admin-form .form-control::-moz-placeholder {
+  color: #777;
+}
+.admin-form .form-hint {
+  display: block;
+  font-size: 1.2rem;
+  color: #999;
+  margin-top: 0.3rem;
+}
 .admin-form .admin-form-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
   gap: 1.5rem;
   margin-bottom: 1.5rem;
+}
+.admin-form fieldset.admin-form-section {
+  border: 1px solid #333;
+  border-radius: 6px;
+  padding: 1.5rem 1.5rem 0.5rem;
+  margin: 0 0 1.5rem;
+}
+.admin-form fieldset.admin-form-section legend {
+  font-family: "Teko", sans-serif;
+  font-size: 1.8rem;
+  color: #ff4d4d;
+  padding: 0 0.5rem;
+}
+.admin-form input[type=file].form-control {
+  padding: 0.8rem 1rem;
+}
+.admin-form input[type=file].form-control::file-selector-button {
+  background: #ff4d4d;
+  color: #fff;
+  border: none;
+  border-radius: 4px;
+  padding: 0.6rem 1.2rem;
+  margin-right: 1rem;
+  cursor: pointer;
+  font-family: "Noto Sans", sans-serif;
+}
+.admin-form .bike-image-field {
+  display: flex;
+  align-items: flex-start;
+  gap: 1.5rem;
+}
+.admin-form .bike-image-field .bike-image-preview {
+  width: 8rem;
+  height: 8rem;
+  object-fit: cover;
+  border-radius: 6px;
+  border: 1px solid #333;
+  flex-shrink: 0;
+  display: none;
+}
+.admin-form .bike-image-field .bike-image-preview.visible {
+  display: block;
 }
 .admin-form #addBikeStatus,
 .admin-form #addBlockStatus {
