@@ -1,0 +1,44 @@
+# SEC-11 (reports/production-audit-2026-11-30.md): Netlify was serving the
+# whole git repo verbatim, so anyone could fetch the DB schema/migrations,
+# RLS policies, internal audit docs and source maps straight off the live
+# site - a ready-made map of exactly what to attack. These rules 404 every
+# non-web-asset path. The `!` forces the rule to win even though a real
+# file exists at that path (Netlify serves static files before redirects
+# by default). Real fix (tracked in NEXT_STEPS.md) is to deploy from an
+# allow-listed publish directory instead of the repo root; this is the
+# immediate mitigation that needs no Netlify config/dashboard change.
+
+/supabase/*             /index.html   404!
+/docs/*                 /index.html   404!
+/reports/*              /index.html   404!
+
+/.gitignore              /index.html  404!
+/_headers.example        /index.html  404!
+/ACCESSIBILITY_AUDIT.md   /index.html  404!
+/ENGINEERING_PERSONA_PROMPT.md /index.html 404!
+/FUTURE_ROADMAP.md        /index.html  404!
+/IMPLEMENTATION_STATUS.md /index.html  404!
+/NEXT_SESSION.md          /index.html  404!
+/NEXT_STEPS.md            /index.html  404!
+/OWNER_INPUTS_REQUIRED.md /index.html  404!
+/PERFORMANCE_AUDIT.md     /index.html  404!
+/PRODUCTION_MISSION_PROMPT.md /index.html 404!
+/PRODUCTION_READINESS.md  /index.html  404!
+/PROJECT_AUDIT.md         /index.html  404!
+/QA_REPORT.md             /index.html  404!
+/README.md                /index.html  404!
+/SECURITY_AUDIT.md        /index.html  404!
+/SEO_AUDIT.md             /index.html  404!
+
+/assets/css/a11y.scss         /index.html  404!
+/assets/css/admin.scss        /index.html  404!
+/assets/css/auth.scss         /index.html  404!
+/assets/css/bike.scss         /index.html  404!
+/assets/css/main.scss         /index.html  404!
+/assets/css/navbar.scss       /index.html  404!
+/assets/css/responsive.scss   /index.html  404!
+/assets/css/style.scss        /index.html  404!
+/assets/css/main.css.map      /index.html  404!
+/assets/css/style.css.map     /index.html  404!
+/assets/css/package.json      /index.html  404!
+/assets/css/package-lock.json /index.html  404!
