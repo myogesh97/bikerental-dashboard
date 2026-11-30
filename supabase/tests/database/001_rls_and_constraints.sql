@@ -116,6 +116,11 @@ values (
 );
 reset role;
 
+-- The hosted project holds real bookings, so "admin sees all" is checked
+-- against the true total rather than assuming the table is otherwise empty.
+create temporary table total_bookings as select count(*)::int as n from public.bookings;
+grant select on total_bookings to public;
+
 select pg_temp.as_user('11111111-1111-1111-1111-111111111111');
 insert into tap_output(line) select results_eq(
   $$ select count(*)::int from public.bookings $$,
@@ -138,7 +143,7 @@ insert into tap_output(line) select is_empty(
 select pg_temp.as_user('33333333-3333-3333-3333-333333333333');
 insert into tap_output(line) select results_eq(
   $$ select count(*)::int from public.bookings $$,
-  $$ values (1) $$,
+  $$ select n from total_bookings $$,
   'admin sees all bookings'
 );
 
