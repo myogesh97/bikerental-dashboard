@@ -32,6 +32,7 @@ insert into expected_acl values
   ('mark_payment_failed',           false, false),
   ('mark_payment_refunded',         false, false),
   ('prevent_role_self_update',      true,  true),
+  ('record_refund_processed',       false, false),
   ('set_updated_at',                true,  true),
   ('start_payment_attempt',         false, true),
   ('write_audit_log',               true,  true);
