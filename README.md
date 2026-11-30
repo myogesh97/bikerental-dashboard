@@ -1,93 +1,138 @@
 # Bike Rental Platform
 
-A bike/motorcycle rental website that has grown from a static marketing site into a full booking platform: public pages, Supabase-backed authentication, conflict-proof date-range booking, a customer "My Bookings" page, and an admin dashboard — all on top of a no-build-step HTML/SCSS/JS frontend.
+A motorcycle rental website that started as a static marketing site and is now a booking platform. It has:
+- public pages
+- passwordless login
+- conflict-proof date-range booking with server-side pricing
+- Razorpay payments confirmed by webhook
+- a customer "My Bookings" page and an admin dashboard
 
-Rebrand placeholders (business name, phone, address, deposit terms, etc.) are left as generic stand-ins (`Your Company Name`) — swap them before going live.
+The frontend has no framework and no bundler: plain HTML, SCSS and ES modules.
 
-## Current status
+**Live (test mode):** https://bikerental-dashboard.netlify.app
 
-- **Done**: public site, Supabase auth (OTP email login), conflict-proof booking holds with server-side pricing, Razorpay payment capture (webhook-confirmed, not client-trusted), booking cancellation, admin dashboard (bookings/bikes management, bike creation with image upload), customer booking history.
-- **Not built**: confirmed-booking cancellation with refund math, pickup/return workflow in the admin UI.
-- **For full detail on what's done, what's verified vs. not, and why specific decisions were made**, see [`IMPLEMENTATION_STATUS.md`](IMPLEMENTATION_STATUS.md) (chronological engineering log — read top entry first) and [`FUTURE_ROADMAP.md`](FUTURE_ROADMAP.md) (deliberately deferred work).
+Business details (name, phone, address, deposit terms) are generic placeholders (`Your Company Name`) and must be replaced before real use. Payments run in **Razorpay test mode only**.
+
+## Current status (2026-11-30)
+
+| Area | Status |
+|---|---|
+| Public site (home, fleet with filters + pagination, bike detail, policies) | Done |
+| Login: email magic link only, no passwords | Done |
+| Booking holds: 15-minute hold, server-side price, no double booking, maintenance blocks shown in the calendar and as an "Under Maintenance" badge | Done |
+| Payments: Razorpay Standard Checkout, confirmed only by a signature-verified webhook. One open order per booking, amount/currency checked, automatic refund when a capture can't be honoured (late, duplicate, wrong amount) and retried until it succeeds. Checkout closes when the hold expires. | Done (test mode) |
+| My Bookings: history, cancel an unpaid hold | Done |
+| Admin dashboard: bookings (pickup with ID-type + deposit record, return, no-show, cancel), bikes (price/active edit, add bike with photo upload), maintenance blocks | Done |
+| Admin cancel of a **paid** booking with refund; DB-enforced booking state machine | In progress |
+| Refund-status webhooks, scheduled jobs (hold expiry, no-shows, reconciliation), transactional emails | Not built yet |
+| Custom email provider (built-in auth email is heavily rate-limited), staging environment, CI | Not built yet |
+
+The detailed engineering history is in [`IMPLEMENTATION_STATUS.md`](IMPLEMENTATION_STATUS.md). Deliberately deferred features are in [`FUTURE_ROADMAP.md`](FUTURE_ROADMAP.md).
 
 ## Pages
 
 | Page | Purpose |
 |---|---|
-| `index.html` | Homepage / hero + bike showcase |
-| `bike-shop.html` | Inventory listing with filters |
-| `bike.html` | Bike detail page + booking widget (flatpickr date range, live price preview, hold + cancel, Razorpay payment) |
-| `login.html` | Email OTP login/signup |
+| `index.html` | Home: hero, bike showcase |
+| `bike-shop.html` | Fleet listing with brand/category filters, pagination, maintenance badges |
+| `bike.html?slug=…` | Bike detail + booking widget (flatpickr date range, live price preview, hold, Pay now, cancel) |
+| `login.html` | Magic-link login / sign-up |
 | `my-bookings.html` | Customer booking history |
-| `admin.html` | Admin dashboard (bookings, bikes, availability blocks) |
-| `aboutus.html`, `contact.html`, `blogs.html` | Marketing/info pages |
-| `pricing-policy.html`, `delivery-policy.html`, `privacy-policy.html`, `terms-condition.html` | Policy pages |
+| `admin.html` | Admin dashboard (bookings, bikes, maintenance blocks) |
+| `aboutus.html`, `contact.html`, `blogs.html` | Marketing / info |
+| `pricing-policy.html`, `delivery-policy.html`, `privacy-policy.html`, `terms-condition.html` | Policies |
 
 ## Architecture
 
-- **Frontend**: static HTML + SCSS + vanilla JS (ES6 modules), Bootstrap 5, no build/bundler step beyond Sass. Key JS modules live in `assets/js/` (`supabase-client.js`, `auth.js`, `booking.js`, `admin.js`, `my-bookings.js`, `bike-detail.js`, `bike-shop.js`).
-- **Backend**: [Supabase](https://supabase.com) — Postgres with RLS, SQL RPC functions for booking logic (`create_booking_hold`, `cancel_booking_hold`, `get_bike_blocked_ranges`), Auth (passwordless email OTP), and Storage for bike images and uploads.
-  - Schema and business logic live entirely in `supabase/migrations/` (profiles, bikes, bike_images, bike_blocks, bookings, payments_refunds, business_config, audit_log, storage, RPC functions).
-  - Double-booking prevention relies on a Postgres exclusion constraint on booking date ranges plus a per-bike advisory lock in `create_booking_hold`, not application-level locking alone.
-  - Pricing is always computed server-side from `bikes.price_paise` — the client never sends a price.
-  - **Payments**: Razorpay Standard Checkout, wired end-to-end via Edge Functions (`supabase/functions/create-payment-order`, `supabase/functions/razorpay-webhook`) backed by SECURITY DEFINER SQL functions (`start_payment_attempt`, `confirm_payment_captured`, `mark_payment_failed`, `mark_payment_refunded`). The client's "Pay now" button never trusts its own success callback — it polls the booking row until the webhook has actually confirmed the capture.
-- **Tests**: pgTAP suites in `supabase/tests/database/` covering RLS/constraints and booking-function behavior (auth boundaries, date validation, conflict rejection, ownership).
-- See [`docs/data-model.md`](docs/data-model.md), [`docs/threat-model.md`](docs/threat-model.md), and [`docs/adr/`](docs/adr) for design rationale.
+- **Frontend:** static HTML + SCSS + vanilla JS modules in `assets/js/`.
+  - Key modules: `supabase-client.js`, `auth.js`, `login.js`, `booking.js`, `bike-detail.js`, `bike-shop.js`, `my-bookings.js`, `admin.js`, `format.js`.
+  - SCSS in `assets/css/` compiles to `main.css`. Never edit `main.css` by hand; it is overwritten on every build.
+- **Backend:** [Supabase](https://supabase.com).
+  - Postgres with row-level security on every table (default deny) **and** least-privilege table/function grants.
+  - Auth: passwordless email.
+  - Storage: `bike-images` bucket.
+  - Edge Functions in Deno.
+  - Every schema change is a migration in `supabase/migrations/`.
+- **Booking integrity:**
+  - Double booking is prevented by a Postgres `EXCLUDE USING gist` constraint on each bike's date ranges.
+  - `create_booking_hold` serialises on a per-bike advisory lock to cover maintenance blocks too.
+  - The client never sends a price; amounts are computed in SQL from `bikes.price_paise`.
+- **Payments:**
+  - Edge Function `create-payment-order` (requires a logged-in user) creates or reuses the booking's Razorpay order.
+  - Edge Function `razorpay-webhook` verifies Razorpay's HMAC signature over the raw body, records the event in `payment_events`, then calls SECURITY DEFINER SQL (`confirm_payment_captured`, `record_refund_processed`, `mark_payment_failed`). Those SQL functions are callable only by `service_role`.
+  - The browser's "payment succeeded" callback is only a UX hint. The page waits for the webhook to confirm the booking.
+- **Hosting:** Netlify serves the repo root from `main`. `_redirects` returns 404 for non-web files (docs, migrations, SCSS source).
+
+Design rationale: [`docs/data-model.md`](docs/data-model.md), [`docs/threat-model.md`](docs/threat-model.md), [`docs/privacy-data-inventory.md`](docs/privacy-data-inventory.md), [`docs/adr/`](docs/adr).
+
+## Tests
+
+pgTAP suites in `supabase/tests/database/`. Each runs in a transaction and rolls back its own data:
+
+| Suite | Covers |
+|---|---|
+| `001_rls_and_constraints.sql` | RLS per role (anon / customer / admin), table grants, exclusion constraint |
+| `002_booking_functions.sql` | Hold creation, date rules, pricing, conflicts, cancellation, availability RPC |
+| `003_review_fixes.sql` | Admin maintenance-block function, schema-level privilege defaults |
+| `004_function_acl.sql` | Exact EXECUTE permissions on every database function (fails on any new, unreviewed function) |
+| `005_payment_confirmation.sql` | Order reuse, webhook confirmation, double payment, amount mismatch, late capture, refund retry |
+
+There is no local Docker stack, so suites run against the hosted project:
+
+```bash
+supabase db query --remote --yes -f supabase/tests/database/001_rls_and_constraints.sql
+```
 
 ## Setup
 
 ### Frontend
 
-No build step is required to run the site itself. Sass is only used to compile SCSS:
-
 ```bash
-cd assets/css
-npm install                          # installs sass locally (pinned via package-lock.json)
-npx sass --watch main.scss:main.css  # watch & compile on save
+cd assets/css && npm install                # sass, pinned via package-lock.json
+npx sass main.scss main.css                 # or: npx sass --watch main.scss:main.css
+cd ../.. && python3 -m http.server 8080     # then open http://localhost:8080/index.html
 ```
 
-Serve the repo root with any static file server (needed for ES module imports / fetch to work reliably):
+The public Supabase URL and publishable key are in `assets/js/supabase-client.js`. They're safe in the browser by design; RLS and grants are the real boundary. The service-role key and DB password must never be in the repo or the frontend.
+
+### Backend (Supabase CLI)
 
 ```bash
-python3 -m http.server 8080
-# then open http://localhost:8080/index.html
+supabase db push --remote --dry-run          # always review first
+supabase db push --remote
+supabase functions deploy create-payment-order --use-api
+supabase functions deploy razorpay-webhook --use-api --no-verify-jwt   # Razorpay signs requests; it has no Supabase login
+supabase secrets set --env-file <file-outside-the-repo>   # RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET, RAZORPAY_WEBHOOK_SECRET
+deno check supabase/functions/*/index.ts
 ```
 
-### Backend (Supabase)
+Run `supabase config diff --remote` before any `config push`. `config.jsonc` has drifted from the hosted project before, and a blind push can revert live settings.
 
-This project uses a real hosted Supabase project — there is no local-only mode for the booking/auth features.
+## Development workflow
 
-1. Install the [Supabase CLI](https://supabase.com/docs/guides/cli).
-2. Copy `.env` locally (not committed — see `.gitignore`) with your project's `SUPABASE_URL`, keys, and DB password. The frontend only needs the public `SUPABASE_URL` and publishable/anon key (already set in `assets/js/supabase-client.js`); the service role key and DB password are for CLI/admin operations only and must never ship to the client.
-3. Apply schema changes: `supabase db push` (or `--remote` against the hosted project, per `supabase/config.jsonc`).
-4. Deploy the Edge Functions (`supabase functions deploy create-payment-order razorpay-webhook`) and set their secrets — `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET` — via `supabase secrets set`, never committed to the repo.
-5. Run the test suite: pgTAP tests in `supabase/tests/database/` (see Supabase CLI docs for `supabase test db`).
-
-**Before pushing config changes to the hosted project**, always run `supabase config diff --remote` first — `supabase/config.jsonc` has drifted from the hosted project's real settings before (see `IMPLEMENTATION_STATUS.md`), and pushing blind can revert unrelated fixes.
+- Every change goes on a feature branch with a PR. Nothing is committed to `main` directly.
+- Write a failing test first. Prove migrations inside `BEGIN … ROLLBACK` against the hosted DB before pushing them.
+- Show the dry run / diff before anything changes production (migrations, function deploys, auth config, secrets).
+- Only one AI or engineering session works on the repo at a time.
+- This repo is public, so never commit secrets or exploit reproduction details.
 
 ## Technologies
 
-- HTML5, SCSS, vanilla JavaScript (ES6 modules)
-- Bootstrap 5, Owl Carousel / Splide JS, jQuery (utility support), flatpickr (booking date range)
-- Supabase (Postgres, Auth, Storage, RLS, RPC, Edge Functions)
-- Razorpay Standard Checkout (payment capture)
-- pgTAP for database tests
+- HTML5, SCSS (Dart Sass), vanilla JavaScript (ES modules)
+- Bootstrap 5.3, Swiper 11, AOS, animate.css, ionicons 7, Choices.js 11, flatpickr 4 (all CDN-loaded with SRI)
+- Supabase (Postgres, RLS, Auth, Storage, Edge Functions on Deno), pgTAP
+- Razorpay Standard Checkout (test mode)
+- Netlify (hosting)
 
 ## Project docs
 
-Audit and status documents accumulated during development — useful context, not required reading to run the site:
-
-- [`IMPLEMENTATION_STATUS.md`](IMPLEMENTATION_STATUS.md) — chronological engineering log (read first in a new session)
-- [`ENGINEERING_PERSONA_PROMPT.md`](ENGINEERING_PERSONA_PROMPT.md) — senior-engineer/CTO-level system prompt for this codebase
-- [`PRODUCTION_READINESS.md`](PRODUCTION_READINESS.md), [`SECURITY_AUDIT.md`](SECURITY_AUDIT.md), [`PERFORMANCE_AUDIT.md`](PERFORMANCE_AUDIT.md), [`ACCESSIBILITY_AUDIT.md`](ACCESSIBILITY_AUDIT.md), [`SEO_AUDIT.md`](SEO_AUDIT.md), [`QA_REPORT.md`](QA_REPORT.md), [`PROJECT_AUDIT.md`](PROJECT_AUDIT.md)
-- [`FUTURE_ROADMAP.md`](FUTURE_ROADMAP.md) — features deliberately not built, with rationale
-- `reports/` — axe-core accessibility and Lighthouse output
-- `docs/` — data model, threat model, privacy data inventory, ADRs
-
-## Deployment
-
-The frontend is a static site, deployable as-is to Netlify, Vercel, GitHub Pages, or any static host. It talks directly to the hosted Supabase project, so no server-side component is needed beyond Supabase itself. See `_headers.example` for recommended security headers.
+- [`IMPLEMENTATION_STATUS.md`](IMPLEMENTATION_STATUS.md): engineering log
+- [`ENGINEERING_PERSONA_PROMPT.md`](ENGINEERING_PERSONA_PROMPT.md): working rules / system prompt for AI-assisted sessions
+- [`NEXT_SESSION.md`](NEXT_SESSION.md): where to start when resuming work
+- [`FUTURE_ROADMAP.md`](FUTURE_ROADMAP.md): deferred features
+- `*_AUDIT.md`, [`QA_REPORT.md`](QA_REPORT.md), [`PRODUCTION_READINESS.md`](PRODUCTION_READINESS.md): point-in-time audits of the original static site (historical)
+- `docs/`: data model, threat model, privacy inventory, ADRs
 
 ## License
 
-This project is open for educational and non-commercial use. Attribution appreciated.
+Open for educational and non-commercial use. Attribution appreciated.
