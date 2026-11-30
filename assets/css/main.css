@@ -1873,6 +1873,14 @@ body.nav-open::before {
 .inventory-page .motorcycle-card .card-image .status-tag.not-available {
   background-color: #444;
 }
+.inventory-page .motorcycle-card .card-image .status-tag.maintenance {
+  background-color: #d97706;
+  border-radius: 999px;
+  text-transform: none;
+  font-size: 1.1rem;
+  font-weight: 600;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
+}
 .inventory-page .motorcycle-card .card-content {
   padding: 2rem;
   display: flex;

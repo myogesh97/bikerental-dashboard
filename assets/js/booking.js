@@ -59,6 +59,35 @@ export async function initBookingWidget(container, bike) {
 
   const rangesEl = container.querySelector("#bookingUnavailableRanges");
 
+  // Populated by loadUnavailableRanges and read by isBlockedDay/overlap
+  // checks below - declared here (not inside loadUnavailableRanges) so a
+  // refresh after cancel/a failed submit updates the same closure the
+  // pickers and onChange handlers already read from.
+  let blockedRanges = [];
+  let fpStart = null;
+  let fpEnd = null;
+
+  // Mirrors the half-open [start_at, end_at) semantics create_booking_hold
+  // uses server-side (tstzrange overlap) - a day is blocked if it falls on
+  // or after start_at and strictly before end_at, so the checkout day
+  // itself stays pickable.
+  function isBlockedDay(date) {
+    return blockedRanges.some((r) => date >= new Date(r.start_at) && date < new Date(r.end_at));
+  }
+
+  function findOverlappingRange(startStr, endStr) {
+    if (!startStr || !endStr) return null;
+    const start = new Date(startStr);
+    const end = new Date(endStr);
+    return blockedRanges.find((r) => start < new Date(r.end_at) && end > new Date(r.start_at)) || null;
+  }
+
+  function refreshDisabledDates() {
+    if (!fpStart || !fpEnd) return;
+    fpStart.set("disable", [isBlockedDay]);
+    fpEnd.set("disable", [isBlockedDay]);
+  }
+
   async function loadUnavailableRanges() {
     const { data, error } = await supabase.rpc("get_bike_blocked_ranges", { p_bike_id: bike.id });
     if (error) {
@@ -66,9 +95,11 @@ export async function initBookingWidget(container, bike) {
       rangesEl.textContent = "";
       return;
     }
-    rangesEl.textContent = data && data.length
-      ? `Currently unavailable: ${data.map((r) => formatRange(r.start_at, r.end_at)).join(", ")}`
+    blockedRanges = data || [];
+    rangesEl.textContent = blockedRanges.length
+      ? `Currently unavailable: ${blockedRanges.map((r) => formatRange(r.start_at, r.end_at)).join(", ")}`
       : "";
+    refreshDisabledDates();
   }
 
   loadUnavailableRanges();
@@ -85,6 +116,20 @@ export async function initBookingWidget(container, bike) {
 
   let holdTimer = null;
   let currentBooking = null;
+  let razorpayScriptPromise = null;
+
+  function checkSelectionOverlap() {
+    const overlap = findOverlappingRange(startInput.value, endInput.value);
+    if (overlap) {
+      showError(
+        `This bike is unavailable from ${formatRange(overlap.start_at, overlap.end_at)}. Please choose dates outside that period.`
+      );
+      submitBtn.disabled = true;
+      return true;
+    }
+    submitBtn.disabled = false;
+    return false;
+  }
 
   function showError(message) {
     errorEl.textContent = message;
@@ -110,6 +155,127 @@ export async function initBookingWidget(container, bike) {
     }
     const amountRupees = ((nights * bike.price_paise) / 100).toFixed(0);
     summaryEl.textContent = `${nights} night${nights === 1 ? "" : "s"} × ₹${(bike.price_paise / 100).toFixed(0)}/day = ₹${amountRupees}`;
+  }
+
+  // Loaded lazily (only once a hold exists) rather than on every page
+  // load, and cached so a second "Pay now" click doesn't re-inject it.
+  function loadRazorpayCheckout() {
+    if (window.Razorpay) return Promise.resolve();
+    if (!razorpayScriptPromise) {
+      razorpayScriptPromise = new Promise((resolve, reject) => {
+        const script = document.createElement("script");
+        script.src = "https://checkout.razorpay.com/v1/checkout.js";
+        script.onload = resolve;
+        script.onerror = () => reject(new Error("Could not load the payment form. Check your connection and try again."));
+        document.head.appendChild(script);
+      });
+    }
+    return razorpayScriptPromise;
+  }
+
+  // The Razorpay Checkout "payment succeeded" handler is a UX signal
+  // only, not the trust boundary - the booking only actually moves to
+  // 'confirmed' once the razorpay-webhook Edge Function verifies the
+  // payment server-side. So after Checkout closes, poll the booking
+  // row for a few seconds rather than assuming success.
+  async function waitForConfirmation(bookingId) {
+    for (let attempt = 0; attempt < 15; attempt++) {
+      const { data, error } = await supabase
+        .from("bookings")
+        .select("status")
+        .eq("id", bookingId)
+        .single();
+      if (!error && data && data.status === "confirmed") return true;
+      await new Promise((r) => setTimeout(r, 2000));
+    }
+    return false;
+  }
+
+  async function payNow() {
+    if (!currentBooking) return;
+    const bookingId = currentBooking.id;
+    const payBtn = holdPanel.querySelector("#bookingPayNow");
+    if (payBtn) {
+      payBtn.disabled = true;
+      payBtn.textContent = "Loading payment form…";
+    }
+
+    // Pause the countdown while Checkout is open - renderCountdown
+    // rebuilds the whole panel's innerHTML every second, which would
+    // wipe out this button's disabled/loading state (and detach its
+    // listener) mid-payment. Resumed on dismiss/failure; left paused
+    // on success, since the panel is replaced with a confirmation.
+    clearInterval(holdTimer);
+
+    function resumeCountdown() {
+      clearInterval(holdTimer);
+      holdTimer = setInterval(() => renderCountdown(currentBooking), 1000);
+    }
+
+    try {
+      await loadRazorpayCheckout();
+
+      const { data: authSession } = await supabase.auth.getSession();
+      const { data: order, error: orderError } = await supabase.functions.invoke("create-payment-order", {
+        body: { booking_id: bookingId },
+      });
+
+      if (orderError || order?.error) {
+        throw new Error(order?.error || orderError.message || "Could not start payment. Please try again.");
+      }
+
+      const razorpay = new window.Razorpay({
+        key: order.key_id,
+        amount: order.amount,
+        currency: order.currency,
+        order_id: order.order_id,
+        name: "Batmobilz",
+        description: `Booking ${order.booking_reference}`,
+        prefill: { email: authSession?.session?.user?.email || "" },
+        handler: async () => {
+          holdPanel.innerHTML = `<p>Confirming your payment&hellip;</p>`;
+          clearInterval(holdTimer);
+          const confirmed = await waitForConfirmation(bookingId);
+          holdPanel.innerHTML = confirmed
+            ? `<p>Booking confirmed! Reference <strong>${currentBooking.reference}</strong>.</p><p><a href="my-bookings.html">View my bookings</a></p>`
+            : `<p>Payment received - confirming your booking is taking longer than usual. Check <a href="my-bookings.html">My Bookings</a> shortly.</p>`;
+        },
+        modal: {
+          ondismiss: () => {
+            if (payBtn) {
+              payBtn.disabled = false;
+              payBtn.textContent = "Pay now";
+            }
+            resumeCountdown();
+          },
+        },
+      });
+
+      razorpay.on("payment.failed", () => {
+        if (payBtn) {
+          payBtn.disabled = false;
+          payBtn.textContent = "Pay now";
+        }
+        holdPanel.insertAdjacentHTML(
+          "beforeend",
+          `<p class="booking-error" role="alert">Payment failed. You can try again before the hold expires.</p>`
+        );
+        resumeCountdown();
+      });
+
+      razorpay.open();
+    } catch (err) {
+      console.error("Failed to start payment:", err);
+      if (payBtn) {
+        payBtn.disabled = false;
+        payBtn.textContent = "Pay now";
+      }
+      holdPanel.insertAdjacentHTML(
+        "beforeend",
+        `<p class="booking-error" role="alert">${err.message || "Could not start payment. Please try again."}</p>`
+      );
+      resumeCountdown();
+    }
   }
 
   function renderCountdown(booking) {
@@ -142,25 +308,34 @@ export async function initBookingWidget(container, bike) {
     holdTimer = setInterval(() => renderCountdown(booking), 1000);
   }
 
-  const fpStart = flatpickr(startInput, {
+  fpStart = flatpickr(startInput, {
     dateFormat: "Y-m-d",
+    altInput: true,
+    altFormat: "D, j M Y",
     minDate: today,
     disableMobile: true,
+    disable: [isBlockedDay],
     onChange: () => {
       fpEnd.set("minDate", startInput.value || today);
       clearError();
       updateSummary();
+      checkSelectionOverlap();
     },
   });
-  const fpEnd = flatpickr(endInput, {
+  fpEnd = flatpickr(endInput, {
     dateFormat: "Y-m-d",
+    altInput: true,
+    altFormat: "D, j M Y",
     minDate: today,
     disableMobile: true,
+    disable: [isBlockedDay],
     onChange: () => {
       clearError();
       updateSummary();
+      checkSelectionOverlap();
     },
   });
+  refreshDisabledDates();
 
   async function cancelHold() {
     if (!currentBooking) return;
@@ -203,6 +378,12 @@ export async function initBookingWidget(container, bike) {
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
     clearError();
+
+    // Belt-and-suspenders: onChange already disables the button once the
+    // selection overlaps a known block, but re-check here too in case a
+    // block landed between the last keystroke and submit (e.g. another
+    // tab's admin action) - cheaper than a round trip to find out server-side.
+    if (checkSelectionOverlap()) return;
 
     submitBtn.disabled = true;
     submitBtn.textContent = "Checking availability…";

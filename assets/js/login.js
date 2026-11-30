@@ -15,9 +15,19 @@ import { requestOtp, getSession, onSignedIn } from "./auth.js";
 
 const RESEND_COOLDOWN_SECONDS = 30;
 
+// SEC-03 (reports/production-audit-2026-11-30.md): `redirect` used to be
+// passed straight to location.replace(), so `?redirect=javascript:...` ran
+// attacker JS in this origin - where supabase-js keeps the session token -
+// and `?redirect=https://evil.example` was an open redirect off-site. Only
+// the exact pages this app ever actually links to (grep for "redirect=")
+// are allowed; anything else (a scheme, `//`, an unlisted page) falls back
+// to index.html instead of being trusted.
+const ALLOWED_REDIRECTS = ["admin.html", "my-bookings.html"];
+
 const redirectAfterLogin = () => {
   const params = new URLSearchParams(window.location.search);
-  window.location.replace(params.get("redirect") || "index.html");
+  const target = params.get("redirect");
+  window.location.replace(ALLOWED_REDIRECTS.includes(target) ? target : "index.html");
 };
 
 document.addEventListener("DOMContentLoaded", async () => {
