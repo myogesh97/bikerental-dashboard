@@ -224,11 +224,19 @@ export async function initBookingWidget(container, bike) {
         throw new Error(order?.error || orderError.message || "Could not start payment. Please try again.");
       }
 
+      // Checkout closes itself when the hold runs out, so a payment can't
+      // complete after the slot may already have gone to someone else.
+      const secondsLeft = Math.floor((new Date(currentBooking.hold_expires_at).getTime() - Date.now()) / 1000);
+      if (secondsLeft < 60) {
+        throw new Error("Your hold is about to expire. Please cancel it and start a new booking.");
+      }
+
       const razorpay = new window.Razorpay({
         key: order.key_id,
         amount: order.amount,
         currency: order.currency,
         order_id: order.order_id,
+        timeout: secondsLeft,
         name: "Batmobilz",
         description: `Booking ${order.booking_reference}`,
         prefill: { email: authSession?.session?.user?.email || "" },

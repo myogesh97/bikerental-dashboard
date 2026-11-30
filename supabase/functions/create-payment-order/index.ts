@@ -59,6 +59,28 @@ Deno.serve(async (req) => {
   const keyId = Deno.env.get("RAZORPAY_KEY_ID")!;
   const keySecret = Deno.env.get("RAZORPAY_KEY_SECRET")!;
 
+  const orderResponse = (orderId: string) =>
+    jsonResponse({
+      order_id: orderId,
+      amount: booking.advance_amount_paise,
+      currency: "INR",
+      key_id: keyId,
+      booking_reference: booking.reference,
+    });
+
+  // A second click, a second tab, or re-opening Checkout after closing it must
+  // pay the same order - two live orders for one booking can both be captured.
+  const { data: openPayment } = await supabase
+    .from("payments")
+    .select("razorpay_order_id, amount_paise")
+    .eq("booking_id", booking.id)
+    .eq("status", "created")
+    .maybeSingle();
+
+  if (openPayment && openPayment.amount_paise === booking.advance_amount_paise) {
+    return orderResponse(openPayment.razorpay_order_id);
+  }
+
   const orderRes = await fetch("https://api.razorpay.com/v1/orders", {
     method: "POST",
     headers: {
@@ -80,7 +102,9 @@ Deno.serve(async (req) => {
     return jsonResponse({ error: "Could not start payment. Please try again." }, 502);
   }
 
-  const { error: attemptError } = await supabase.rpc("start_payment_attempt", {
+  // If a concurrent click won the race, this returns that click's order and
+  // the one just created above is simply never paid.
+  const { data: attempt, error: attemptError } = await supabase.rpc("start_payment_attempt", {
     p_booking_id: booking.id,
     p_razorpay_order_id: order.id,
     p_amount_paise: booking.advance_amount_paise,
@@ -91,11 +115,5 @@ Deno.serve(async (req) => {
     return jsonResponse({ error: attemptError.message }, 400);
   }
 
-  return jsonResponse({
-    order_id: order.id,
-    amount: booking.advance_amount_paise,
-    currency: "INR",
-    key_id: keyId,
-    booking_reference: booking.reference,
-  });
+  return orderResponse(attempt.razorpay_order_id);
 });
