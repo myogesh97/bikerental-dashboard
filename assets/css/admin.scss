@@ -205,6 +205,15 @@
         grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
         gap: 1.5rem;
         margin-bottom: 1.5rem;
+
+        // flatpickr wraps the input it attaches to in an inline-block
+        // .flatpickr-wrapper, which otherwise shrinks to content width
+        // instead of filling the grid column (same fix as the booking
+        // widget's .booking-date-field).
+        .flatpickr-wrapper {
+            display: block;
+            width: 100%;
+        }
     }
 
     fieldset.admin-form-section {

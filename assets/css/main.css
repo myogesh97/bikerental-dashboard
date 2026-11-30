@@ -2317,6 +2317,10 @@ span.flatpickr-weekday {
   gap: 1.5rem;
   margin-bottom: 1.5rem;
 }
+.admin-form .admin-form-grid .flatpickr-wrapper {
+  display: block;
+  width: 100%;
+}
 .admin-form fieldset.admin-form-section {
   border: 1px solid #333;
   border-radius: 6px;
