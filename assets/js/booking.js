@@ -142,6 +142,26 @@ export async function initBookingWidget(container, bike) {
     holdTimer = setInterval(() => renderCountdown(booking), 1000);
   }
 
+  const fpStart = flatpickr(startInput, {
+    dateFormat: "Y-m-d",
+    minDate: today,
+    disableMobile: true,
+    onChange: () => {
+      fpEnd.set("minDate", startInput.value || today);
+      clearError();
+      updateSummary();
+    },
+  });
+  const fpEnd = flatpickr(endInput, {
+    dateFormat: "Y-m-d",
+    minDate: today,
+    disableMobile: true,
+    onChange: () => {
+      clearError();
+      updateSummary();
+    },
+  });
+
   async function cancelHold() {
     if (!currentBooking) return;
     const bookingId = currentBooking.id;
