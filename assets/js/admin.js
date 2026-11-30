@@ -467,13 +467,30 @@ async function loadBlocks() {
   });
 }
 
+const blockStartInput = document.getElementById("blockStart");
+const blockEndInput = document.getElementById("blockEnd");
+let fpBlockStart, fpBlockEnd;
+if (blockStartInput && blockEndInput) {
+  fpBlockStart = flatpickr(blockStartInput, {
+    dateFormat: "Y-m-d",
+    minDate: "today",
+    disableMobile: true,
+    onChange: () => fpBlockEnd.set("minDate", blockStartInput.value || "today"),
+  });
+  fpBlockEnd = flatpickr(blockEndInput, {
+    dateFormat: "Y-m-d",
+    minDate: "today",
+    disableMobile: true,
+  });
+}
+
 document.getElementById("addBlockForm")?.addEventListener("submit", async (e) => {
   e.preventDefault();
   const statusEl = document.getElementById("addBlockStatus");
 
   const bikeId = document.getElementById("blockBikeSelect").value;
-  const start = document.getElementById("blockStart").value;
-  const end = document.getElementById("blockEnd").value;
+  const start = blockStartInput.value;
+  const end = blockEndInput.value;
   const reason = document.getElementById("blockReason").value.trim();
 
   if (!bikeId || !start || !end) {
@@ -502,5 +519,7 @@ document.getElementById("addBlockForm")?.addEventListener("submit", async (e) =>
 
   statusEl.textContent = "Block added.";
   document.getElementById("addBlockForm").reset();
+  fpBlockStart.clear();
+  fpBlockEnd.clear();
   loadBlocks();
 });
