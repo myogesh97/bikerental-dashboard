@@ -59,31 +59,16 @@ export async function initBookingWidget(container, bike) {
 
   const rangesEl = container.querySelector("#bookingUnavailableRanges");
 
-  // Populated by loadUnavailableRanges and mirrored onto both flatpickr
-  // instances' `disable` option, so blocked dates are greyed out directly
-  // in the calendar rather than only explained in the text note below it.
-  let blockedRanges = [];
-  let fpStart = null;
-  let fpEnd = null;
-
-  function disabledDateRanges() {
-    return blockedRanges.map((r) => ({ from: r.start_at.slice(0, 10), to: r.end_at.slice(0, 10) }));
-  }
-
   async function loadUnavailableRanges() {
     const { data, error } = await supabase.rpc("get_bike_blocked_ranges", { p_bike_id: bike.id });
     if (error) {
       console.error("Failed to load availability:", error);
       rangesEl.textContent = "";
-      blockedRanges = [];
-    } else {
-      blockedRanges = data || [];
-      rangesEl.textContent = blockedRanges.length
-        ? `Currently unavailable: ${blockedRanges.map((r) => formatRange(r.start_at, r.end_at)).join(", ")}`
-        : "";
+      return;
     }
-    if (fpStart) fpStart.set("disable", disabledDateRanges());
-    if (fpEnd) fpEnd.set("disable", disabledDateRanges());
+    rangesEl.textContent = data && data.length
+      ? `Currently unavailable: ${data.map((r) => formatRange(r.start_at, r.end_at)).join(", ")}`
+      : "";
   }
 
   loadUnavailableRanges();
@@ -98,155 +83,8 @@ export async function initBookingWidget(container, bike) {
   const submitBtn = container.querySelector("#bookingSubmit");
   const holdPanel = container.querySelector("#bookingHoldPanel");
 
-  fpStart = window.flatpickr(startInput, {
-    dateFormat: "Y-m-d",
-    altInput: true,
-    altFormat: "D, j M Y",
-    minDate: today,
-    disable: disabledDateRanges(),
-    onChange: () => {
-      fpEnd.set("minDate", startInput.value || today);
-      clearError();
-      updateSummary();
-    },
-  });
-
-  fpEnd = window.flatpickr(endInput, {
-    dateFormat: "Y-m-d",
-    altInput: true,
-    altFormat: "D, j M Y",
-    minDate: today,
-    disable: disabledDateRanges(),
-    onChange: () => {
-      clearError();
-      updateSummary();
-    },
-  });
-
   let holdTimer = null;
   let currentBooking = null;
-  let razorpayScriptPromise = null;
-
-  // Loaded lazily (only once a hold exists) rather than on every page
-  // load, and cached so a second "Pay now" click doesn't re-inject it.
-  function loadRazorpayCheckout() {
-    if (window.Razorpay) return Promise.resolve();
-    if (!razorpayScriptPromise) {
-      razorpayScriptPromise = new Promise((resolve, reject) => {
-        const script = document.createElement("script");
-        script.src = "https://checkout.razorpay.com/v1/checkout.js";
-        script.onload = resolve;
-        script.onerror = () => reject(new Error("Could not load the payment form. Check your connection and try again."));
-        document.head.appendChild(script);
-      });
-    }
-    return razorpayScriptPromise;
-  }
-
-  // The Razorpay Checkout "payment succeeded" handler is a UX signal
-  // only, not the trust boundary - the booking only actually moves to
-  // 'confirmed' once the razorpay-webhook Edge Function verifies the
-  // payment server-side. So after Checkout closes, poll the booking
-  // row for a few seconds rather than assuming success.
-  async function waitForConfirmation(bookingId) {
-    for (let attempt = 0; attempt < 15; attempt++) {
-      const { data, error } = await supabase
-        .from("bookings")
-        .select("status")
-        .eq("id", bookingId)
-        .single();
-      if (!error && data && data.status === "confirmed") return true;
-      await new Promise((r) => setTimeout(r, 2000));
-    }
-    return false;
-  }
-
-  async function payNow() {
-    if (!currentBooking) return;
-    const bookingId = currentBooking.id;
-    const payBtn = holdPanel.querySelector("#bookingPayNow");
-    if (payBtn) {
-      payBtn.disabled = true;
-      payBtn.textContent = "Loading payment form…";
-    }
-
-    // Pause the countdown while Checkout is open - renderCountdown
-    // rebuilds the whole panel's innerHTML every second, which would
-    // wipe out this button's disabled/loading state (and detach its
-    // listener) mid-payment. Resumed on dismiss/failure; left paused
-    // on success, since the panel is replaced with a confirmation.
-    clearInterval(holdTimer);
-
-    function resumeCountdown() {
-      clearInterval(holdTimer);
-      holdTimer = setInterval(() => renderCountdown(currentBooking), 1000);
-    }
-
-    try {
-      await loadRazorpayCheckout();
-
-      const { data: session } = await supabase.auth.getSession();
-      const { data: order, error: orderError } = await supabase.functions.invoke("create-payment-order", {
-        body: { booking_id: bookingId },
-      });
-
-      if (orderError || order?.error) {
-        throw new Error(order?.error || orderError.message || "Could not start payment. Please try again.");
-      }
-
-      const razorpay = new window.Razorpay({
-        key: order.key_id,
-        amount: order.amount,
-        currency: order.currency,
-        order_id: order.order_id,
-        name: "Batmobilz",
-        description: `Booking ${order.booking_reference}`,
-        prefill: { email: session?.session?.user?.email || "" },
-        handler: async () => {
-          holdPanel.innerHTML = `<p>Confirming your payment&hellip;</p>`;
-          clearInterval(holdTimer);
-          const confirmed = await waitForConfirmation(bookingId);
-          holdPanel.innerHTML = confirmed
-            ? `<p>Booking confirmed! Reference <strong>${currentBooking.reference}</strong>.</p><p><a href="my-bookings.html">View my bookings</a></p>`
-            : `<p>Payment received - confirming your booking is taking longer than usual. Check <a href="my-bookings.html">My Bookings</a> shortly.</p>`;
-        },
-        modal: {
-          ondismiss: () => {
-            if (payBtn) {
-              payBtn.disabled = false;
-              payBtn.textContent = "Pay now";
-            }
-            resumeCountdown();
-          },
-        },
-      });
-
-      razorpay.on("payment.failed", () => {
-        if (payBtn) {
-          payBtn.disabled = false;
-          payBtn.textContent = "Pay now";
-        }
-        holdPanel.insertAdjacentHTML(
-          "beforeend",
-          `<p class="booking-error" role="alert">Payment failed. You can try again before the hold expires.</p>`
-        );
-        resumeCountdown();
-      });
-
-      razorpay.open();
-    } catch (err) {
-      console.error("Failed to start payment:", err);
-      if (payBtn) {
-        payBtn.disabled = false;
-        payBtn.textContent = "Pay now";
-      }
-      holdPanel.insertAdjacentHTML(
-        "beforeend",
-        `<p class="booking-error" role="alert">${err.message || "Could not start payment. Please try again."}</p>`
-      );
-      resumeCountdown();
-    }
-  }
 
   function showError(message) {
     errorEl.textContent = message;
